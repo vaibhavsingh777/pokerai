@@ -1,4 +1,4 @@
-# PokerAI | How much is it worth adapting to a bluff?
+# PokerAI | Hand coding the entire engine in cpp because why not?
 
 **Status** · The C++ scaffold, local browser interface and starter tests are ready. The model and research experiments are pending.
 
