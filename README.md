@@ -1,175 +1,135 @@
-# River-Spot Adverse Selection & Sequential Decision Engine
+# PokerAI | How much is it worth adapting to a bluff?
 
-A zero-dependency **C++17** quantitative decision engine that models Heads-Up No-Limit Texas Hold'em river betting as a sequential **Glosten-Milgrom adverse selection** problem. The engine establishes an exact Nash Equilibrium prior via Counterfactual Regret Minimization (CFR), detects non-stationary opponent regime shifts online using Beta-Binomial inference and Page's CUSUM, blends safe exploitative responses via posterior-variance shrinkage, and evaluates risk-sensitive Kelly/CVaR sizing across variance-reduced duplicate-deal simulations.
+**Status** · Two-week research plan. Implementation and measurements are pending.
 
-Includes a lightweight, **zero-backend WebAssembly (WASM)** browser simulator that runs the compiled C++17 solver client-side for live hand-by-hand inspection—no API server, no heavy graphics.
+A hand-written C++17 experiment in sequential decision-making under incomplete information. A bettor changes how often they bluff. The defender sees every bet and check, but learns the bettor's hand only after calling.
 
----
+**Research question** · How much can the defender gain by learning from past actions if each decision must stay within a fixed loss budget against a worst-case bettor?
 
-## 1. Decision Science & Quant Finance Framing
+The main result will be a plot of **average gain over equilibrium versus worst-case loss budget**, with uncertainty intervals. A second plot will show how quickly the defender adapts after a change in bluff frequency.
 
-A Texas Hold'em river decision (zero cards remaining, pure betting under asymmetric information) serves as a mathematically closed laboratory for market microstructure and sequential decision-making under uncertainty:
+## The game
 
-| Poker Mechanic | Quant Finance / Decision Science Equivalent |
-| :--- | :--- |
-| **Opponent Value Bet** | **Informed order flow** (adverse selection / toxic flow) |
-| **Opponent Bluff** | **Uninformed / noise flow** (source of positive alpha) |
-| **Opponent Tilts or Tightens** | **Non-stationary regime shift** in flow distribution |
-| **GTO Prior vs. Exploitative Policy** | **Minimax robust prior vs. alpha tilt** (bias–variance trade-off) |
-| **Finite Stack & Bankroll** | **Tail-risk & drawdown control** via Fractional Kelly / $\text{CVaR}_{95\%}$ |
+Start with a single river decision. The defender holds a bluff catcher. Each hand is independent given the bettor's current strategy.
 
----
+- The pot is one unit. The only legal bet is one unit. Payoffs below are the defender's net change from the decision point, excluding sunk contributions.
+- Chance gives the bettor a strong or weak hand with equal probability. Only the bettor sees it.
+- A strong hand always bets. A weak hand bets with probability `q` and otherwise checks.
+- Facing a bet, the defender calls with probability `d` and otherwise folds. A check ends the hand without revealing the private cards to the learner.
 
-## 2. Core Mathematical Pipeline (4-Act Architecture)
+| Bettor's hand | Check | Bet → fold | Bet → call |
+|---|---:|---:|---:|
+| Strong | unavailable | 0 | −1 |
+| Weak | +1 | 0 | +2 |
 
-### Act 1 — Analytical Nash Prior & C++17 River CFR
-* Models discrete pot-relative river actions (`Check/Call`, `Fold`, `0.5x Pot`, `1.0x Pot`, `2.0x Pot`, `All-In`) over a fast `uint64_t` bitmask 5/7-card hand evaluator.
-* Solves for the baseline equilibrium strategy $\sigma_{\text{GTO}}$ using alternating-update **Discounted CFR (DCFR)** with Regret Matching+.
-* Mathematically verifies numerical convergence against closed-form river indifference ratios for pot $P$ and bet $B$:
-  $$\text{Optimal Bluff Ratio} = \frac{B}{P + B}, \qquad \text{Minimum Defense Frequency (MDF)} = \frac{P}{P + B}$$
+The bettor receives the remaining share of the original pot. This is a constant-sum game. The restricted action set makes the worst case computable by hand and gives the C++ solver an independent correctness check.
 
-### Act 2 — Online Regime Detection (Beta-Binomial + Page's CUSUM)
-* Maintains conjugate **Beta-Binomial** posteriors over opponent folding and bluffing intensities $\theta$, initialized at the analytical Nash prior so small samples never produce erratic estimates.
-* Runs **Page's CUSUM** sequential log-likelihood ratio test over incoming action streams to detect structural breaks (e.g., an opponent suddenly over-folding or tilting):
-  $$S_t = \max\!\left(0,\; S_{t-1} + \log\frac{p_1(x_t)}{p_0(x_t)}\right)$$
-* Calibrates threshold $h$ to balance in-control false-alarm Average Run Length ($\text{ARL}_0$) against out-of-control detection delay ($\text{ARL}_1$). Crossing $h$ flags a regime shift and exponentially decays stale observations.
+### Derive before coding
 
-### Act 3 — Risk-Bounded Exploitation (Posterior-Variance Shrinkage)
-* Avoids naive Best Response over-fitting by shrinking the exploitative policy toward the Nash prior as a function of posterior uncertainty and CUSUM recency (analogous to Black-Litterman blending):
-  $$\sigma_{\text{live}} = (1 - \lambda)\,\sigma_{\text{GTO}} + \lambda\,\sigma_{\text{BR}}(\hat{\theta}), \qquad \lambda \in [0, 1]$$
-* Enforces a certified upper bound $\epsilon_{\max}$ on worst-case exploitability (`mbb/h`) computed via an Exact Best Response oracle.
+The defender's expected payoff per dealt hand is
 
-### Act 4 — Risk-Sensitive Sizing & Variance-Reduced Backtesting
-* Compares risk-neutral EV maximization against **Fractional Kelly** (log-wealth growth) and **$\text{CVaR}_{95\%}$ drawdown-penalized** action selection across finite bankroll trajectories.
-* Benchmarks all policies in a **duplicate-deal tournament arena** (antithetic variance reduction: both agents play opposite sides of identical deals) against GTO, tight, maniac, and regime-switching bots.
+$$
+V(q,d) = \tfrac12(1-q) + \tfrac12 d(2q-1).
+$$
 
----
+At equilibrium, `q = 1/2` makes the defender indifferent between calling and folding. Meanwhile, `d = 1/2` makes the weak bettor indifferent between betting and checking. The defender's game value is **0.25 pot units per hand**.
 
-## 3. Lightweight Zero-Backend Frontend Simulator
+Three probabilities worth keeping separate at equilibrium:
 
-Instead of maintaining a Python/Node backend or rendering heavy 3D/canvas table graphics, the C++17 core compiles directly to **WebAssembly** via Emscripten (`bindings/wasm_bridge.cpp`).
+| Quantity | Probability |
+|---|---:|
+| Bet given a weak hand | 1/2 |
+| Bet on a random hand | 3/4 |
+| Weak hand given a bet | 1/3 |
 
-* **Architecture:** Static client-side web app (`Next.js` static export + `TypeScript` + `Tailwind CSS`) loading `poker_core.wasm` directly in the browser.
-* **UI Philosophy:** Minimalist, typography-focused decision terminal—clean card text badges (`Kh Qh`), probability bars, and live diagnostic numbers.
-* **What You Can Simulate Live:**
-  1. Set board cards, hero hand, pot size, effective stack, and opponent regime profile (Stationary, Tight, Maniac, or Mid-Session Shift).
-  2. Step hand-by-hand or run fast 100-hand bursts entirely in-browser.
-  3. Inspect live **GTO vs. Adapted action probabilities**, **Action EVs**, **CUSUM statistic $S_t$**, **shrinkage weight $\lambda$**, and **cumulative bankroll curves**.
+Implement tabular counterfactual regret minimization (CFR) for both players. Compare the **average strategy** with the analytical solution. Plot the best-response gap against iterations and document the averaging convention. For this game the gap is `max_d V(q,d) − min_q V(q,d)`.
 
----
+## Learning from incomplete feedback
 
-## 4. Repository Folder Structure
+The experiment assumes a known, fixed strong-hand probability. This matters because it lets the defender estimate bluffing from public actions alone.
 
-```text
-river-adverse-selection-engine/
-├── CMakeLists.txt                  # Native C++17 build (zero external deps) & WASM target
-├── README.md
-│
-├── include/poker/                  # [HAND-WRITTEN CORE] Modular headers & data structs
-│   ├── types.hpp                   # uint64_t card bitmasks, Action enum, RiverState, SolverOutput
-│   ├── evaluator.hpp               # 5/7-card hand ranker & showdown equity interface
-│   ├── river_game.hpp              # River state machine, discrete sizing & Exact Best Response
-│   ├── dcfr.hpp                    # Alternating Discounted CFR solver interface
-│   ├── detector.hpp                # Beta-Binomial posterior & Page's CUSUM detector
-│   ├── shrinkage.hpp               # Variance-scaled GTO/BR blending & exploitability cap
-│   └── risk_sizer.hpp              # Raw EV, Fractional Kelly, and CVaR-95% action selector
-│
-├── src/                            # [HAND-WRITTEN CORE] Zero-dependency C++17 logic
-│   ├── evaluator/
-│   │   ├── lookup_tables.hpp       # Precomputed rank tables (generated once by script)
-│   │   └── hand_evaluator.cpp      # High-throughput bitmask 5/7-card evaluation
-│   ├── game/
-│   │   ├── river_game.cpp          # Hold'em river transitions, showdown payoffs, InfoSet arena
-│   │   └── best_response.cpp       # Exact Best Response oracle for exploitability bounds
-│   ├── solver/
-│   │   └── dcfr_solver.cpp         # Allocation-free DCFR hot loop & strategy extraction
-│   ├── decision/
-│   │   ├── detector.cpp            # Beta-Binomial updates & Page's CUSUM log-likelihood tracker
-│   │   ├── shrinkage.cpp           # Adaptive lambda controller & safe policy blending
-│   │   └── risk_sizer.cpp          # Kelly log-utility & CVaR tail-drawdown scoring
-│   └── main.cpp                    # CLI runner to solve a single river spot & inspect outputs
-│
-├── bindings/                       # Thin WebAssembly bridge (no backend server)
-│   └── wasm_bridge.cpp             # ~60-line Embind export exposing step/solve to JS/TS
-│
-├── experiments/                    # Quantitative backtesting & CSV metric generation
-│   ├── opponents.hpp               # GTO, tight, maniac, and regime-switching opponent bots
-│   └── arena.cpp                   # 500K-hand duplicate-deal tournament harness
-│
-├── tests/                          # Mathematical verification & unit tests
-│   ├── test_evaluator.cpp          # Wheel-straight/kicker correctness & throughput benchmark
-│   ├── test_nash_exact.cpp         # Proves DCFR matches closed-form Nash ratios (< 0.01% err)
-│   └── test_cusum_arl.cpp          # Calibrates CUSUM threshold h for ARL_0 vs. ARL_1
-│
-├── scripts/                        # Offline utilities (not required at runtime)
-│   ├── gen_eval_tables.py          # One-time generator for lookup_tables.hpp
-│   └── plot_figures.py             # Generates Pareto frontier, CUSUM trace & drawdown plots
-│
-└── web/                            # Lightweight static simulator (Next.js + TS + Tailwind)
-    ├── public/wasm/                # Compiled poker_core.wasm & poker_core.js
-    ├── src/
-    │   ├── lib/engine.ts           # Typed wrapper calling the client-side WASM module
-    │   ├── components/
-    │   │   ├── SpotControls.tsx    # Text-based board, stack, pot & opponent regime selector
-    │   │   ├── PolicyTable.tsx     # GTO vs. Adapted action probabilities & EV readouts
-    │   │   └── DiagnosticsPanel.tsx# Live CUSUM trace, lambda gauge & bankroll chart
-    │   └── app/page.tsx            # Single-page minimalist simulation terminal
-    └── package.json
-```
+| Observation | Likelihood given q |
+|---|---:|
+| Check | (1 − q) / 2 |
+| Bet, then fold | (1 + q) / 2 |
+| Bet, then call and see strong | 1 / 2 |
+| Bet, then call and see weak | q / 2 |
 
----
+These are likelihoods for the observed evidence, omitting the defender's own action probability, which is fixed given its information. A folded bet contributes evidence even though the hand stays hidden.
 
-## 5. Build & Run Instructions
+Maintain a posterior over a small grid of possible values of `q`. Start with a uniform prior. Compare two versions of the learner:
 
-### Native C++17 Core & Benchmarks (macOS / Linux)
-```bash
-# 1. Generate static hand-evaluator lookup tables (one-time)
-python3 scripts/gen_eval_tables.py
+1. **Public actions only** uses bet or check on every hand, ignoring revealed cards.
+2. **All available evidence** uses the table above, with one update per hand.
 
-# 2. Configure and compile with native optimizations
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+Choose the call policy from **past hands only**. The policy specifies what to do if a bet arrives. Update the posterior after the hand ends. Keep the simulator's private state separate from the learner's observation type.
 
-# 3. Run mathematical verification & speed tests
-ctest --test-dir build --output-on-failure
+For changing opponents, compare full-history inference with a rolling window. Tune the window on development runs and freeze it before evaluation. Study why a single Beta posterior over `q` is insufficient when folded bets enter the likelihood.
 
-# 4. Run 500K-hand duplicate-deal backtest & generate plots
-./build/arena --hands 500000 --seed 42 --out results/backtest.csv
-python3 scripts/plot_figures.py --input results/backtest.csv --out results/figures/
-```
+**Limitation** · If the strong-hand frequency also changes, a rising bet rate alone cannot distinguish stronger cards from more bluffing. Test this assumption by changing the deal distribution in a separate stress test if time permits.
 
-### Zero-Backend WebAssembly Simulator (Optional Static Frontend)
-```bash
-# 1. Compile the exact C++17 core to client-side WASM using Emscripten
-emcmake cmake -B build-wasm -DBUILD_WASM=ON -DCMAKE_BUILD_TYPE=Release
-cmake --build build-wasm -j
-cp build-wasm/poker_core.{js,wasm} web/public/wasm/
+## A measurable safety constraint
 
-# 2. Run the static frontend locally (or deploy web/out to Vercel / GitHub Pages)
-cd web && npm install && npm run dev
-```
+For each proposed call probability, compute the defender's worst-case shortfall from equilibrium:
 
----
+$$
+L(d) = 0.25 - \min_{q \in [0,1]} V(q,d)
+     = \tfrac12 |d-0.5|.
+$$
 
-## 6. Verification Gates & Target Metrics
+The minimum occurs at an endpoint because the payoff is linear in `q`. Verify both endpoints independently in tests.
 
-*(Update bracketed targets with exact logged outputs after running `ctest` and `./build/arena`.)*
+Given a budget `ε` in pot units per dealt hand, maximize posterior expected payoff subject to `L(d) ≤ ε`. Derive the feasible interval for `d` and use the equilibrium policy to break ties. Sweep `ε` from 0 to 0.25.
 
-| Metric | Module / Test | Target Benchmark |
-| :--- | :--- | :--- |
-| Hand Evaluation Throughput | `tests/test_evaluator.cpp` | `[25M+]` evals/sec (single-threaded) |
-| Analytical Nash Convergence Error | `tests/test_nash_exact.cpp` | `< [0.01%]` vs. closed-form $B/(P+B)$ |
-| In-Control False-Alarm Rate ($\text{ARL}_0$) | `tests/test_cusum_arl.cpp` | `> [500]` hands |
-| Out-of-Control Detection Delay ($\text{ARL}_1$) | `tests/test_cusum_arl.cpp` | `~[20–25]` hands |
-| Exploitative Gain vs. Regime-Switching Bots | `experiments/arena.cpp` | `[+30 to +40 mbb/h]` over pure GTO |
-| 95th-Percentile Drawdown Reduction (CVaR/Kelly) | `experiments/arena.cpp` | `[-25% to -30%]` vs. raw EV sizing |
+The bound is on **conditional expected payoff per dealt hand** under the stated game assumptions. It does not cap realized losses, drawdowns, or losses in unrestricted Hold'em. Check the bound on every deployed policy, including immediately after a regime change.
 
----
+## Experiment design
 
-## 7. Expected Resume Pointers (1-Line Format)
+| Opponent | Weak-hand betting probability |
+|---|---|
+| Equilibrium | 0.5 |
+| Underbluffer | 0.2 |
+| Overbluffer | 0.8 |
+| Sudden switch | 0.2 → 0.8 halfway through a run, then repeat with the order reversed |
+| Mild switch | 0.4 → 0.6 halfway through a run, then repeat with the order reversed |
 
-**River Adverse Selection & Sequential Decision Engine | Self Project (Dec ’26 - Jan ’27)**
-- Modeled Hold’em river betting as adverse selection in C++17, matching analytical Nash equilibria within `[0.01%]`
-- Built Beta-Binomial and Page’s CUSUM detectors, flagging opponent shifts in `[22 hands]` at `[500+]` false-alarm ARL0
-- Engineered variance-shrinkage exploitation, gaining `[+34 mbb/h]` over Nash under a strict worst-case exploitability cap
-- Backtested Kelly/CVaR sizing across `[500K]` duplicate hands, cutting tail drawdowns `[28%]` with a WASM browser simulator
+Compare the equilibrium defender, an unconstrained learner, the budget-constrained learner, and an oracle that knows the current `q`. Give the oracle the same budget when measuring the cost of learning. The learner never sees the switch time.
+
+- **Paired simulation** · Start with 100 independent seeds and 10,000 hands per seed. Share each seed's deals, bettor random draws and defender random draws across policies. Generate draws independently of which action branches execute.
+- **Primary metric** · Compute each seed's paired payoff difference versus equilibrium in pot units per hand. Report the mean and a 95% confidence interval across independent seeds.
+- **Adaptation** · Plot mean call probability around the switch. Measure cumulative expected payoff lost to the budget-matched oracle over the first 200 hands after each switch.
+- **Correctness** · Report the maximum analytical budget violation. Compare simulated returns with exact expected returns for fixed policy pairs.
+- **Performance** · Measure hands per second for simulation alone and with inference enabled. Record CPU, compiler, build flags, grid size and window length.
+
+A useful result could be that the extra information from showdowns barely helps, or that a short window performs poorly against mild changes. Report both directions of each switch separately.
+
+## Two-week C++ build plan
+
+The engine, inference, tests and experiment runner will be written by hand in C++17 using the standard library. Use CMake and CTest for builds and tests. Python is optional for plotting exported CSV files.
+
+| Days | Build | Study and verify |
+|---|---|---|
+| 1–2 | Payoff model, exact expectation and best responses | Conditional probability, indifference, minimax. Check every terminal payoff and both pure responses. |
+| 3–4 | Tabular CFR and convergence log | Information sets, counterfactual reach, regret matching, average strategies. Check the gap against the analytical solution. |
+| 5–6 | Seeded simulator and observation interface | Random streams, reproducibility, data ownership. Verify that hidden cards never reach the learner after a fold. |
+| 7–8 | Grid posterior and rolling window | Likelihoods, log-space normalization, zero likelihoods. Compare small observation sequences with hand calculations. |
+| 9–10 | Constrained defender and oracle | Linear optimization, worst-case loss. Test zero budget, maximum budget, ties and abrupt switches. |
+| 11–12 | Paired experiments and benchmarks | Confidence intervals, common random numbers, profiling. Freeze settings and run held-out seeds. |
+| 13–14 | Figures, short report and clean build | Explain one failure case, reproduce results from a fresh checkout and document exact commands. |
+
+### C++ design challenges
+
+- Represent private game state and public observations with distinct types. Make invalid observations difficult to construct.
+- Use fixed-size storage for the game tree and regret tables. Allocate posterior and history buffers once, then profile the hot loop.
+- Keep exact payoff calculations independent of sampled game transitions so the two implementations can catch each other's mistakes.
+- Run tests under address and undefined-behavior sanitizers. Benchmark an optimized build separately.
+
+## Definition of done
+
+- [ ] A clean checkout builds and runs the test suite with documented commands.
+- [ ] The equilibrium derivation, CFR convergence curve and exact best-response checks agree.
+- [ ] One reproducible experiment command exports per-seed results and configuration.
+- [ ] The gain-versus-budget and adaptation plots include uncertainty across seeds.
+- [ ] A short technical report explains the assumptions, results, limitations and one failed approach.
+
+**Scope rule** · If time runs short, keep the analytical baseline, simulator, constrained learner and paired evaluation. Defer CFR convergence experiments first. Full card evaluation, multiple bet sizes, CUSUM, bankroll optimization and a browser UI are future extensions.
