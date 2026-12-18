@@ -1,0 +1,27 @@
+* {box-sizing:border-box}
+body {margin:0; background:#f5f5ef; color:#15372e; font:16px/1.5 system-ui,sans-serif}
+main {max-width:940px; margin:auto; padding:28px 22px}
+header,footer,.row {display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px}
+header {border-bottom:1px solid #d1dad3; padding-bottom:18px; font-size:21px}
+small,code,b,output {font:14px ui-monospace,monospace}
+small {letter-spacing:1px; font-size:12px}
+h1 {font:normal 60px Georgia,serif; letter-spacing:-2px; margin:36px 0 0}
+p {color:#536860; margin:6px 0 26px}
+h2 {font-size:20px; margin:0 0 22px}
+.grid {display:grid; grid-template-columns:1fr 1fr; gap:18px}
+form,section {background:white; padding:28px; border-radius:18px; border:1px solid #dee4de}
+section {background:#103d33; color:white}
+button {cursor:pointer; color:inherit; background:#eff4ef; padding:9px 12px; border:0; border-radius:8px}
+button:hover {background:#dcf2e4}
+#presets {display:flex; flex-wrap:wrap; gap:5px}
+label {display:block; font-size:14px; margin:21px 0}
+input {width:100%; accent-color:#147259; margin:10px 0 0}
+output {float:right; font-weight:bold}
+#run {width:100%; padding:14px; background:#b7ef99; font:bold 15px system-ui}
+#run:hover {background:#a2e181}
+.row {padding:21px 0; border-top:1px solid #386154}
+b {color:#bcf39e; font-size:22px}
+#status {color:#c4d8cf; font-size:14px; margin:24px 0 0}
+footer {margin:18px 0; background:#e6ebe4; padding:14px 20px; border-radius:10px; font-size:14px}
+.note {font-size:14px}
+@media(max-width:740px){.grid{grid-template-columns:1fr}form,section{padding:20px}h1{font-size:48px}}

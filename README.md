@@ -1,12 +1,66 @@
 # PokerAI | How much is it worth adapting to a bluff?
 
-**Status** · Two-week research plan. Implementation and measurements are pending.
+**Status** · The C++ scaffold, local browser interface and starter tests are ready. The model and research experiments are pending.
 
 A hand-written C++17 experiment in sequential decision-making under incomplete information. A bettor changes how often they bluff. The defender sees every bet and check, but learns the bettor's hand only after calling.
 
 **Research question** · How much can the defender gain by learning from past actions if each decision must stay within a fixed loss budget against a worst-case bettor?
 
 The main result will be a plot of **average gain over equilibrium versus worst-case loss budget**, with uncertainty intervals. A second plot will show how quickly the defender adapts after a change in bluff frequency.
+
+## Run your first experiment
+
+The first version models **one river decision**. The cards have already been reduced to two possible outcomes: your bluff catcher beats a weak hand and loses to a strong one. There are no flop, turn, river or hole-card inputs. A card-based version would also need an opponent range and a way to estimate how often that range beats your hand.
+
+You build **one executable from multiple C++ files**. From the repository root, with a C++17 compiler and Make installed, run:
+
+```sh
+make
+./build/pokerai 0.80 0.70 0.05
+```
+
+The arguments in order are the opponent's bluff frequency **among weak hands**, your call frequency **when facing a bet**, and your allowed worst-case shortfall in pots per dealt hand. The first two range from 0 to 1 and the budget ranges from 0 to 0.25.
+
+The first two outputs evaluate your chosen call rate. The third recommends a separate call rate using the supplied q as an estimate. In the later simulation, the learner must supply its own estimate from observations.
+
+| Output | Before implementation | Expected for the example |
+|---|---|---|
+| Expected payoff | ev=TODO | ev=0.31 |
+| Worst-case shortfall | loss=TODO | loss=0.1 |
+| Suggested call frequency | call=TODO | call=0.6 |
+
+Here the chosen 70% call rate exceeds the loss budget. Compare it with 60% by changing the second argument. These are analytical expectations, so repeating an input should give the same result.
+
+### Where to write code
+
+```text
+.
+├── Makefile                 Build and test commands
+├── include/poker/game.hpp   Function declarations and units
+├── src/
+│   ├── game.cpp             Your payoff and worst-case loss functions
+│   └── policy.cpp           Your constrained call policy
+├── app/
+│   ├── main.cpp             CLI argument parsing and output
+│   └── server.py            Local browser-to-CLI bridge
+├── tests/test_game.cpp      14 starter checks with fixed expected values
+├── web/                     HTML, CSS and JavaScript controls
+├── experiments/             Future seeded simulation runner
+├── results/                 Generated data and plots
+└── build/                   Generated executables
+```
+
+1. Start in [src/game.cpp](src/game.cpp). Replace the first `return std::nullopt;` with your implementation of `expected_value`. Return a double. The optional return type distinguishes unfinished work from a valid zero payoff.
+2. Run `make test GROUP=EV`. It rebuilds the test executable. Aim for six passes. Check the payoff table below if a case fails.
+3. Implement `worst_case_loss` and run `make test GROUP=Loss`. Then implement `safe_call` in [src/policy.cpp](src/policy.cpp) and run `make test GROUP=Policy`.
+4. Run `make test` for all 14 checks. Pending or failed checks give a nonzero exit status. Add your own tests as you go.
+5. Run `make` to update the CLI after edits. New .cpp files under src/ are compiled automatically. Keep main functions outside src/.
+
+### Browser interface
+
+Run `make web` with Python 3 installed, then open [River lab](http://127.0.0.1:8080). Pick a preset or move the sliders and click **Run C++ model**. The page shows the equivalent terminal command. Python passes inputs to the compiled program and returns its output. All model calculations belong in C++.
+
+Leave the server running. After editing C++, run `make` in a second terminal and click **Run C++ model** again. Stop the server with Ctrl+C.
 
 ## The game
 
@@ -105,7 +159,7 @@ A useful result could be that the extra information from showdowns barely helps,
 
 ## Two-week C++ build plan
 
-The engine, inference, tests and experiment runner will be written by hand in C++17 using the standard library. Use CMake and CTest for builds and tests. Python is optional for plotting exported CSV files.
+The engine, inference, tests and experiment runner will be written by hand in C++17 using the standard library. Use Make for builds and tests. Python is optional for plotting exported CSV files.
 
 | Days | Build | Study and verify |
 |---|---|---|
@@ -132,4 +186,4 @@ The engine, inference, tests and experiment runner will be written by hand in C+
 - [ ] The gain-versus-budget and adaptation plots include uncertainty across seeds.
 - [ ] A short technical report explains the assumptions, results, limitations and one failed approach.
 
-**Scope rule** · If time runs short, keep the analytical baseline, simulator, constrained learner and paired evaluation. Defer CFR convergence experiments first. Full card evaluation, multiple bet sizes, CUSUM, bankroll optimization and a browser UI are future extensions.
+**Scope rule** · If time runs short, keep the analytical baseline, simulator, constrained learner and paired evaluation. Defer CFR convergence experiments first. Full card evaluation, multiple bet sizes, CUSUM, bankroll optimization and card-based play are future extensions.

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>River lab · PokerAI</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <header><strong>♠ PokerAI</strong><small>LOCAL / C++17</small></header>
+  <h1>River lab</h1>
+  <p>One pot. One bet. Test how your defender responds to a bluff.</p>
+  <div class="grid">
+    <form>
+      <h2>Strategy inputs</h2>
+      <div id="presets">
+        <button type="button" data-values="50,50,5">Equilibrium</button>
+        <button type="button" data-values="20,30,5">Tight</button>
+        <button type="button" data-values="80,70,5">Aggressive</button>
+      </div>
+      <label>Bluff with a weak hand · q <output></output>
+        <input type="range" name="q" value="50" max="100"></label>
+      <label>Call when facing a bet · d <output></output>
+        <input type="range" name="d" value="50" max="100"></label>
+      <label>Loss budget · ε <output></output>
+        <input type="range" name="budget" value="5" max="25"></label>
+      <button id="run">Run C++ model →</button>
+    </form>
+    <section aria-live="polite">
+      <h2>Model output</h2>
+      <div class="row">Expected payoff <b id="ev">—</b></div>
+      <div class="row">Worst-case loss <b id="loss">—</b></div>
+      <div class="row">Suggested call rate <b id="call">—</b></div>
+      <p id="status"></p>
+    </section>
+  </div>
+  <footer>Run in terminal <code></code></footer>
+  <p class="note">Payoff and loss are in pots per dealt hand at your chosen call rate. The suggested rate uses q as your estimate and respects the loss budget.</p>
+</main>
+<script src="app.js"></script>
+</html>
